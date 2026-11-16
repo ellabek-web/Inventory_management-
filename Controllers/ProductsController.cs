@@ -5,7 +5,7 @@ using InventorySystem.Backend.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-
+using Microsoft.Data.SqlClient;
 namespace InventorySystem.Backend.Controllers;
 
 [ApiController]
@@ -27,17 +27,103 @@ public sealed class ProductsController : ControllerBase
             out tenantId);
     }
 
+
+    private static bool IsUniqueConstraintViolation(
+        DbUpdateException exception)
+    {
+        for (Exception? current = exception;
+            current is not null;
+            current = current.InnerException)
+        {
+            if (current is SqlException sqlException &&
+                (sqlException.Number == 2601 ||
+                sqlException.Number == 2627))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    
     // GET: /api/products
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] string? search = null,
+        [FromQuery] bool? isActive = null,
+        [FromQuery] string? unitOfMeasure = null)
     {
         if (!TryGetTenantId(out var tenantId))
             return Unauthorized();
 
-        var products = await _db.Products
+        // Validate pagination
+        if (page < 1)
+        {
+            return BadRequest(new
+            {
+                message = "Page must be at least 1."
+            });
+        }
+
+        if (pageSize < 1 || pageSize > 100)
+        {
+            return BadRequest(new
+            {
+                message = "Page size must be between 1 and 100."
+            });
+        }
+
+        // Start with products belonging to the current tenant
+        var query = _db.Products
             .AsNoTracking()
-            .Where(p => p.TenantId == tenantId)
+            .Where(p => p.TenantId == tenantId);
+
+        // Search by product name, SKU, or barcode
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var searchTerm = search.Trim();
+
+            query = query.Where(p =>
+                p.Name.Contains(searchTerm) ||
+                p.Sku.Contains(searchTerm) ||
+                (p.Barcode != null && p.Barcode.Contains(searchTerm)));
+        }
+
+        // Filter by active/inactive status
+        if (isActive.HasValue)
+        {
+            query = query.Where(p => p.IsActive == isActive.Value);
+        }
+
+        // Filter by unit of measure
+        if (!string.IsNullOrWhiteSpace(unitOfMeasure))
+        {
+            var unit = unitOfMeasure.Trim();
+
+            query = query.Where(p =>
+                p.UnitOfMeasure == unit);
+        }
+
+        // Count matching products before pagination
+        var totalCount = await query.CountAsync();
+
+        var totalPages = (int)Math.Ceiling(
+            totalCount / (double)pageSize);
+        
+        // Calculate pagination offset safely.
+        var skip = (int)Math.Min(
+            ((long)page - 1) * pageSize,
+            int.MaxValue);
+
+        // Retrieve the requested page
+        var products = await query
             .OrderBy(p => p.Name)
+            .ThenBy(p => p.Id)
+            .Skip(skip)
+            .Take(pageSize)
             .Select(p => new
             {
                 p.Id,
@@ -52,7 +138,14 @@ public sealed class ProductsController : ControllerBase
             })
             .ToListAsync();
 
-        return Ok(products);
+        return Ok(new
+        {
+            page,
+            pageSize,
+            totalCount,
+            totalPages,
+            products
+        });
     }
 
     // GET: /api/products/{id}
@@ -154,8 +247,21 @@ public sealed class ProductsController : ControllerBase
             SellingPrice = request.SellingPrice,
             IsActive = true
         };
-        _db.Products.Add(product);
-        await _db.SaveChangesAsync();
+
+       _db.Products.Add(product);
+
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex)
+            when (IsUniqueConstraintViolation(ex))
+        {
+            return Conflict(new
+            {
+                message = "A product with this SKU or barcode already exists in your business."
+            });
+        }
 
         return CreatedAtAction(
             nameof(GetById),
@@ -235,7 +341,18 @@ public sealed class ProductsController : ControllerBase
         product.UnitCost = request.UnitCost;
         product.SellingPrice = request.SellingPrice;
 
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex)
+            when (IsUniqueConstraintViolation(ex))
+        {
+            return Conflict(new
+            {
+                message = "Another product with this SKU or barcode already exists in your business."
+            });
+        }
 
         return Ok(new
         {
