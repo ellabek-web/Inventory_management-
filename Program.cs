@@ -1,25 +1,19 @@
-using InventorySystem.Backend.Setup;
 using System.Text;
+using System.Threading.RateLimiting;
 using InventorySystem.Backend.Data;
+using InventorySystem.Backend.Models;
+using InventorySystem.Backend.Setup;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.AspNetCore.Identity;
-using InventorySystem.Backend.Models;
-
 using Microsoft.OpenApi;
-
-
-
-
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
-
-
-
 
 builder.Services.AddSwaggerGen(options =>
 {
@@ -39,10 +33,53 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
+var allowedOrigins = builder.Configuration
+    .GetSection("AllowedOrigins")
+    .Get<string[]>() ?? [];
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("FrontendPolicy", policy =>
+    {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins)
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials();
+        }
+        else
+        {
+            policy.AllowAnyOrigin()
+                  .AllowAnyHeader()
+                  .AllowAnyMethod();
+        }
+    });
+});
 
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 200,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            }));
 
+    options.AddFixedWindowLimiter("login", limiterOptions =>
+    {
+        limiterOptions.PermitLimit = 10;
+        limiterOptions.Window = TimeSpan.FromMinutes(1);
+        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        limiterOptions.QueueLimit = 0;
+    });
+});
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException(
@@ -51,11 +88,13 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<InventoryDbContext>(
     options => options.UseSqlServer(connectionString));
 
-
 // Read JWT configuration.
-var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? throw new InvalidOperationException(
-        "JWT signing key 'Jwt:Key' was not found.");
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey))
+{
+    throw new InvalidOperationException(
+        "JWT signing key 'Jwt:Key' was not found. Configure Jwt:Key via User Secrets, environment variables, or appsettings.Development.json.");
+}
 
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException(
@@ -90,9 +129,6 @@ builder.Services
         };
     });
 
-
-
-
 // Enable authorization policies and [Authorize].
 builder.Services.AddAuthorization();
 
@@ -102,9 +138,9 @@ builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
-
 if (app.Environment.IsDevelopment())
 {
+    app.MapOpenApi();
     app.UseSwagger();
 
     app.UseSwaggerUI(options =>
@@ -119,11 +155,12 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseExceptionHandler();
 
+app.UseCors("FrontendPolicy");
+app.UseRateLimiter();
 
 // Authentication must run before authorization.
 app.UseAuthentication();
 app.UseAuthorization();
-
 
 app.MapControllers();
 
@@ -134,3 +171,5 @@ if (args.Length == 1 && args[0] == "--bootstrap-admin")
 }
 
 app.Run();
+
+public partial class Program { }

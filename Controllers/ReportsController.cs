@@ -393,11 +393,12 @@ public sealed class ReportsController : ControllerBase
             var statusFilter = status.Trim();
 
             if (statusFilter != "Draft" &&
-                statusFilter != "Received")
+                statusFilter != "Received" &&
+                statusFilter != "Cancelled")
             {
                 return BadRequest(new
                 {
-                    message = "Status must be Draft or Received."
+                    message = "Status must be Draft, Received, or Cancelled."
                 });
             }
 
@@ -587,11 +588,12 @@ public sealed class ReportsController : ControllerBase
             var statusFilter = status.Trim();
 
             if (statusFilter != "Draft" &&
-                statusFilter != "Completed")
+                statusFilter != "Completed" &&
+                statusFilter != "Cancelled")
             {
                 return BadRequest(new
                 {
-                    message = "Status must be Draft or Completed."
+                    message = "Status must be Draft, Completed, or Cancelled."
                 });
             }
 

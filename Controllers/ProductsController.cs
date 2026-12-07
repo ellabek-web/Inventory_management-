@@ -1,11 +1,12 @@
-
+using System.Security.Claims;
 using InventorySystem.Backend.Data;
 using InventorySystem.Backend.DTOs;
 using InventorySystem.Backend.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
 namespace InventorySystem.Backend.Controllers;
 
 [ApiController]
@@ -27,6 +28,21 @@ public sealed class ProductsController : ControllerBase
             out tenantId);
     }
 
+    private Guid? GetActorUserId()
+    {
+        return Guid.TryParse(
+            User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var userId)
+            ? userId
+            : null;
+    }
+
+    private string GetActorEmail()
+    {
+        return User.FindFirstValue(ClaimTypes.Email)
+               ?? User.Identity?.Name
+               ?? "Unknown";
+    }
 
     private static bool IsUniqueConstraintViolation(
         DbUpdateException exception)
@@ -46,7 +62,6 @@ public sealed class ProductsController : ControllerBase
         return false;
     }
 
-    
     // GET: /api/products
     [HttpGet]
     public async Task<IActionResult> GetAll(
@@ -112,7 +127,7 @@ public sealed class ProductsController : ControllerBase
 
         var totalPages = (int)Math.Ceiling(
             totalCount / (double)pageSize);
-        
+
         // Calculate pagination offset safely.
         var skip = (int)Math.Min(
             ((long)page - 1) * pageSize,
@@ -178,7 +193,6 @@ public sealed class ProductsController : ControllerBase
         return Ok(product);
     }
 
-
     // POST: /api/products
     [Authorize(Roles = "Admin")]
     [HttpPost]
@@ -209,9 +223,6 @@ public sealed class ProductsController : ControllerBase
             });
         }
 
-
-
-
         var normalizedBarcode = string.IsNullOrWhiteSpace(request.Barcode)
             ? null
             : request.Barcode.Trim();
@@ -231,11 +242,6 @@ public sealed class ProductsController : ControllerBase
             }
         }
 
-
-
-
-
-
         var product = new Product
         {
             TenantId = tenantId,
@@ -248,7 +254,19 @@ public sealed class ProductsController : ControllerBase
             IsActive = true
         };
 
-       _db.Products.Add(product);
+        _db.Products.Add(product);
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = GetActorUserId(),
+            ActorEmail = GetActorEmail(),
+            Action = "ProductCreated",
+            EntityName = "Product",
+            EntityId = product.Id.ToString(),
+            Details = $"Product {product.Name} (SKU: {product.Sku}) created.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
 
         try
         {
@@ -280,9 +298,6 @@ public sealed class ProductsController : ControllerBase
             });
     }
 
-
-
-    
     // PUT: /api/products/{id}
     [Authorize(Roles = "Admin")]
     [HttpPut("{id:guid}")]
@@ -341,6 +356,18 @@ public sealed class ProductsController : ControllerBase
         product.UnitCost = request.UnitCost;
         product.SellingPrice = request.SellingPrice;
 
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = GetActorUserId(),
+            ActorEmail = GetActorEmail(),
+            Action = "ProductUpdated",
+            EntityName = "Product",
+            EntityId = product.Id.ToString(),
+            Details = $"Product {product.Name} (SKU: {product.Sku}) updated.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
         try
         {
             await _db.SaveChangesAsync();
@@ -368,10 +395,7 @@ public sealed class ProductsController : ControllerBase
         });
     }
 
-
-
-
-        // PATCH: /api/products/{id}/activate
+    // PATCH: /api/products/{id}/activate
     [Authorize(Roles = "Admin")]
     [HttpPatch("{id:guid}/activate")]
     public async Task<IActionResult> Activate(Guid id)
@@ -395,6 +419,18 @@ public sealed class ProductsController : ControllerBase
 
         product.IsActive = true;
 
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = GetActorUserId(),
+            ActorEmail = GetActorEmail(),
+            Action = "ProductActivated",
+            EntityName = "Product",
+            EntityId = product.Id.ToString(),
+            Details = $"Product {product.Name} (SKU: {product.Sku}) activated.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
         await _db.SaveChangesAsync();
 
         return Ok(new
@@ -406,9 +442,7 @@ public sealed class ProductsController : ControllerBase
         });
     }
 
-
-
-        // PATCH: /api/products/{id}/deactivate
+    // PATCH: /api/products/{id}/deactivate
     [Authorize(Roles = "Admin")]
     [HttpPatch("{id:guid}/deactivate")]
     public async Task<IActionResult> Deactivate(Guid id)
@@ -431,6 +465,18 @@ public sealed class ProductsController : ControllerBase
         }
 
         product.IsActive = false;
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = GetActorUserId(),
+            ActorEmail = GetActorEmail(),
+            Action = "ProductDeactivated",
+            EntityName = "Product",
+            EntityId = product.Id.ToString(),
+            Details = $"Product {product.Name} (SKU: {product.Sku}) deactivated.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
 
         await _db.SaveChangesAsync();
 

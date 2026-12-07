@@ -45,12 +45,14 @@ public static class BootstrapAdmin
         Console.Write("Administrator password: ");
         var password = ReadPassword();
 
-        if (password.Length < 8)
+        if (password.Length < 12)
         {
             Console.WriteLine(
                 "\nPassword must be at least 12 characters long.");
             return;
         }
+
+        var normalizedEmail = email.Trim().ToUpperInvariant();
 
         var tenant = new BusinessTenant
         {
@@ -60,7 +62,7 @@ public static class BootstrapAdmin
         var user = new AppUser
         {
             Tenant = tenant,
-            Email = email,
+            Email = normalizedEmail,
             Role = "Admin",
             IsActive = true
         };

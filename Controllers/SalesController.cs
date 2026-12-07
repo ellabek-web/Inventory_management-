@@ -260,6 +260,23 @@ public sealed class SalesController : ControllerBase
 
         _db.Sales.Add(sale);
 
+        var actorEmail =
+            User.FindFirstValue(ClaimTypes.Email)
+            ?? User.Identity?.Name
+            ?? "Unknown";
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = createdByUserId,
+            ActorEmail = actorEmail,
+            Action = "SaleDraftCreated",
+            EntityName = "Sale",
+            EntityId = sale.Id.ToString(),
+            Details = $"Draft sale {sale.Reference} created for warehouse {warehouse.Name} ({warehouse.Code}), Total: {sale.TotalAmount:F2}.",
+            CreatedAtUtc = now
+        });
+
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -288,6 +305,355 @@ public sealed class SalesController : ControllerBase
                     LineTotal = item.Quantity * item.UnitPrice
                 })
             });
+    }
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> UpdateDraft(
+        Guid id,
+        [FromBody] UpdateSaleRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(
+                User.FindFirst("tenant_id")?.Value,
+                out var tenantId))
+        {
+            return Unauthorized(new
+            {
+                message = "The authenticated user has no valid tenant claim."
+            });
+        }
+
+        if (!Guid.TryParse(
+                User.FindFirstValue(ClaimTypes.NameIdentifier),
+                out var actorUserId))
+        {
+            return Unauthorized(new
+            {
+                message = "The authenticated user has no valid user ID."
+            });
+        }
+
+        if (request.WarehouseId == Guid.Empty)
+        {
+            return BadRequest(new
+            {
+                message = "A valid warehouse ID is required."
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Reference))
+        {
+            return BadRequest(new
+            {
+                message = "Sale reference is required."
+            });
+        }
+
+        var reference = request.Reference.Trim();
+        if (reference.Length > 100)
+        {
+            return BadRequest(new
+            {
+                message = "Sale reference cannot exceed 100 characters."
+            });
+        }
+
+        var customerName = string.IsNullOrWhiteSpace(request.CustomerName)
+            ? null
+            : request.CustomerName.Trim();
+
+        var customerPhone = string.IsNullOrWhiteSpace(request.CustomerPhone)
+            ? null
+            : request.CustomerPhone.Trim();
+
+        if (customerName?.Length > 200)
+        {
+            return BadRequest(new
+            {
+                message = "Customer name cannot exceed 200 characters."
+            });
+        }
+
+        if (customerPhone?.Length > 30)
+        {
+            return BadRequest(new
+            {
+                message = "Customer phone cannot exceed 30 characters."
+            });
+        }
+
+        if (request.Items is null || request.Items.Count == 0)
+        {
+            return BadRequest(new
+            {
+                message = "At least one sale item is required."
+            });
+        }
+
+        const decimal maxQuantity = 999999999999999.999m;
+        const decimal maxUnitPrice = 9999999999999999.99m;
+
+        if (request.Items.Any(item =>
+                item.ProductId == Guid.Empty ||
+                item.Quantity <= 0 ||
+                item.Quantity > maxQuantity ||
+                decimal.Round(item.Quantity, 3) != item.Quantity ||
+                item.UnitPrice < 0 ||
+                item.UnitPrice > maxUnitPrice ||
+                decimal.Round(item.UnitPrice, 2) != item.UnitPrice))
+        {
+            return BadRequest(new
+            {
+                message = "Each item requires a valid product, quantity greater than zero with at most 3 decimal places, and a non-negative unit price with at most 2 decimal places."
+            });
+        }
+
+        if (request.Items
+            .GroupBy(item => item.ProductId)
+            .Any(group => group.Count() > 1))
+        {
+            return BadRequest(new
+            {
+                message = "Each product may appear only once in a sale."
+            });
+        }
+
+        decimal totalAmount;
+        try
+        {
+            var exactTotal = request.Items.Sum(item =>
+                checked(item.Quantity * item.UnitPrice));
+
+            totalAmount = Math.Round(
+                exactTotal,
+                2,
+                MidpointRounding.AwayFromZero);
+
+            if (totalAmount > 9999999999999999.99m)
+            {
+                return BadRequest(new
+                {
+                    message = "The sale total exceeds the supported amount."
+                });
+            }
+        }
+        catch (OverflowException)
+        {
+            return BadRequest(new
+            {
+                message = "The sale total exceeds the supported amount."
+            });
+        }
+
+        await using var transaction =
+            await _db.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
+        var sale = await _db.Sales
+            .Include(s => s.Items)
+            .FirstOrDefaultAsync(
+                s => s.Id == id && s.TenantId == tenantId,
+                cancellationToken);
+
+        if (sale is null)
+        {
+            return NotFound(new { message = "Sale not found." });
+        }
+
+        if (sale.Status != "Draft")
+        {
+            return Conflict(new
+            {
+                message = "Only draft sales can be updated."
+            });
+        }
+
+        var warehouse = await _db.Warehouses
+            .FirstOrDefaultAsync(
+                w =>
+                    w.Id == request.WarehouseId &&
+                    w.TenantId == tenantId &&
+                    w.IsActive,
+                cancellationToken);
+
+        if (warehouse is null)
+        {
+            return BadRequest(new
+            {
+                message = "Warehouse does not exist, is inactive, or does not belong to your business."
+            });
+        }
+
+        var referenceExists = await _db.Sales.AnyAsync(
+            s =>
+                s.TenantId == tenantId &&
+                s.Reference == reference &&
+                s.Id != id,
+            cancellationToken);
+
+        if (referenceExists)
+        {
+            return Conflict(new
+            {
+                message = "Another sale with this reference already exists."
+            });
+        }
+
+        var productIds = request.Items
+            .Select(item => item.ProductId)
+            .ToList();
+
+        var validProductIds = await _db.Products
+            .Where(product =>
+                product.TenantId == tenantId &&
+                product.IsActive &&
+                productIds.Contains(product.Id))
+            .Select(product => product.Id)
+            .ToListAsync(cancellationToken);
+
+        if (validProductIds.Count != productIds.Count)
+        {
+            return BadRequest(new
+            {
+                message = "One or more products do not exist, are inactive, or do not belong to your business."
+            });
+        }
+
+        _db.SaleItems.RemoveRange(sale.Items);
+
+        var newItems = request.Items.Select(item => new SaleItem
+        {
+            SaleId = sale.Id,
+            ProductId = item.ProductId,
+            Quantity = item.Quantity,
+            UnitPrice = item.UnitPrice
+        }).ToList();
+
+        _db.SaleItems.AddRange(newItems);
+
+        sale.WarehouseId = warehouse.Id;
+        sale.Reference = reference;
+        sale.CustomerName = customerName;
+        sale.CustomerPhone = customerPhone;
+        sale.TotalAmount = totalAmount;
+
+        var actorEmail =
+            User.FindFirstValue(ClaimTypes.Email)
+            ?? User.Identity?.Name
+            ?? "Unknown";
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = actorUserId,
+            ActorEmail = actorEmail,
+            Action = "SaleDraftUpdated",
+            EntityName = "Sale",
+            EntityId = sale.Id.ToString(),
+            Details = $"Draft sale {sale.Reference} updated (Warehouse: {warehouse.Code}, Total: {sale.TotalAmount:F2}).",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Ok(new
+        {
+            sale.Id,
+            sale.Reference,
+            sale.CustomerName,
+            sale.CustomerPhone,
+            sale.Status,
+            sale.TotalAmount,
+            sale.WarehouseId,
+            WarehouseName = warehouse.Name,
+            sale.CreatedAtUtc,
+            PaymentStatus = "Unpaid",
+            Items = newItems.Select(item => new
+            {
+                item.Id,
+                item.ProductId,
+                item.Quantity,
+                item.UnitPrice,
+                LineTotal = item.Quantity * item.UnitPrice
+            })
+        });
+    }
+
+    [HttpPost("{id:guid}/cancel")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> CancelDraft(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(
+                User.FindFirst("tenant_id")?.Value,
+                out var tenantId))
+        {
+            return Unauthorized(new
+            {
+                message = "The authenticated user has no valid tenant claim."
+            });
+        }
+
+        Guid.TryParse(
+            User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var actorUserId);
+
+        var actorEmail =
+            User.FindFirstValue(ClaimTypes.Email)
+            ?? User.Identity?.Name
+            ?? "Unknown";
+
+        await using var transaction =
+            await _db.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
+        var sale = await _db.Sales
+            .FirstOrDefaultAsync(
+                s => s.Id == id && s.TenantId == tenantId,
+                cancellationToken);
+
+        if (sale is null)
+        {
+            return NotFound(new { message = "Sale not found." });
+        }
+
+        if (sale.Status != "Draft")
+        {
+            return Conflict(new
+            {
+                message = "Only draft sales can be cancelled."
+            });
+        }
+
+        sale.Status = "Cancelled";
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = actorUserId == Guid.Empty ? null : actorUserId,
+            ActorEmail = actorEmail,
+            Action = "SaleCancelled",
+            EntityName = "Sale",
+            EntityId = sale.Id.ToString(),
+            Details = $"Draft sale {sale.Reference} was cancelled.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Ok(new
+        {
+            message = "Sale cancelled successfully.",
+            sale.Id,
+            sale.Reference,
+            sale.Status
+        });
     }
 
 
@@ -947,11 +1313,12 @@ public sealed class SalesController : ControllerBase
             var normalizedStatus = status.Trim();
 
             if (normalizedStatus != "Draft" &&
-                normalizedStatus != "Completed")
+                normalizedStatus != "Completed" &&
+                normalizedStatus != "Cancelled")
             {
                 return BadRequest(new
                 {
-                    message = "Invalid sale status. Allowed values are Draft and Completed."
+                    message = "Invalid sale status. Allowed values are Draft, Completed, and Cancelled."
                 });
             }
 

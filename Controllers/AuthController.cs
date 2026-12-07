@@ -1,15 +1,15 @@
-
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using InventorySystem.Backend.Data;
 using InventorySystem.Backend.DTOs;
 using InventorySystem.Backend.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.AspNetCore.Authorization;
 
 namespace InventorySystem.Backend.Controllers;
 
@@ -32,16 +32,38 @@ public sealed class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting("login")]
     public async Task<ActionResult<LoginResponse>> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
         var normalizedEmail = request.Email.Trim().ToUpperInvariant();
 
-        var user = await _db.AppUsers
-            .SingleOrDefaultAsync(
-                u => u.Email.ToUpper() == normalizedEmail,
-                cancellationToken);
+        var query = _db.AppUsers
+            .Include(u => u.Tenant)
+            .Where(u => u.Email.ToUpper() == normalizedEmail);
+
+        if (request.TenantId.HasValue && request.TenantId.Value != Guid.Empty)
+        {
+            query = query.Where(u => u.TenantId == request.TenantId.Value);
+        }
+        else if (!string.IsNullOrWhiteSpace(request.BusinessName))
+        {
+            var normalizedBusiness = request.BusinessName.Trim().ToUpperInvariant();
+            query = query.Where(u => u.Tenant.BusinessName.ToUpper() == normalizedBusiness);
+        }
+
+        var matchedUsers = await query.ToListAsync(cancellationToken);
+
+        if (matchedUsers.Count > 1)
+        {
+            return Conflict(new
+            {
+                message = "Multiple business accounts use this email. Please specify TenantId or BusinessName when logging in."
+            });
+        }
+
+        var user = matchedUsers.FirstOrDefault();
 
         if (user is null || !user.IsActive)
         {
@@ -64,9 +86,12 @@ public sealed class AuthController : ControllerBase
             });
         }
 
-        var keyText = _configuration["Jwt:Key"]
-            ?? throw new InvalidOperationException(
+        var keyText = _configuration["Jwt:Key"];
+        if (string.IsNullOrWhiteSpace(keyText))
+        {
+            throw new InvalidOperationException(
                 "JWT signing key 'Jwt:Key' was not found.");
+        }
 
         var issuer = _configuration["Jwt:Issuer"]
             ?? throw new InvalidOperationException(
@@ -121,7 +146,71 @@ public sealed class AuthController : ControllerBase
         });
     }
 
+    [Authorize]
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ChangePasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(
+                User.FindFirstValue(ClaimTypes.NameIdentifier),
+                out var userId) ||
+            !Guid.TryParse(
+                User.FindFirstValue("tenant_id"),
+                out var tenantId))
+        {
+            return Unauthorized(new
+            {
+                message = "The authenticated user's identity or tenant is invalid."
+            });
+        }
 
+        var user = await _db.AppUsers.FirstOrDefaultAsync(
+            u => u.Id == userId && u.TenantId == tenantId && u.IsActive,
+            cancellationToken);
+
+        if (user is null)
+        {
+            return Unauthorized(new
+            {
+                message = "User account is not active."
+            });
+        }
+
+        var verificationResult = _passwordHasher.VerifyHashedPassword(
+            user,
+            user.PasswordHash,
+            request.CurrentPassword);
+
+        if (verificationResult == PasswordVerificationResult.Failed)
+        {
+            return BadRequest(new
+            {
+                message = "Current password is incorrect."
+            });
+        }
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = user.Id,
+            ActorEmail = user.Email,
+            Action = "PasswordChanged",
+            EntityName = "AppUser",
+            EntityId = user.Id.ToString(),
+            Details = $"User {user.Email} changed their password.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            message = "Password changed successfully."
+        });
+    }
 
     [Authorize]
     [HttpGet("me")]
@@ -130,18 +219,17 @@ public sealed class AuthController : ControllerBase
         return Ok(new
         {
             UserId = User.FindFirst(
-                System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
+                ClaimTypes.NameIdentifier)?.Value,
 
             Email = User.FindFirst(
-                System.Security.Claims.ClaimTypes.Email)?.Value,
+                ClaimTypes.Email)?.Value,
 
             Role = User.FindFirst(
-                System.Security.Claims.ClaimTypes.Role)?.Value,
+                ClaimTypes.Role)?.Value,
 
             TenantId = User.FindFirst("tenant_id")?.Value
         });
     }
-
 
     [Authorize(Roles = "Admin")]
     [HttpGet("admin-check")]
@@ -151,8 +239,7 @@ public sealed class AuthController : ControllerBase
         {
             Message = "Administrator authorization successful.",
             Role = User.FindFirst(
-                System.Security.Claims.ClaimTypes.Role)?.Value
+                ClaimTypes.Role)?.Value
         });
     }
-
 }

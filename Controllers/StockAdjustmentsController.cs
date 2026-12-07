@@ -125,6 +125,8 @@ public sealed class StockAdjustmentsController : ControllerBase
                 });
             }
 
+            var now = DateTimeOffset.UtcNow;
+
             var movement = new StockMovement
             {
                 TenantId = tenantId,
@@ -135,10 +137,27 @@ public sealed class StockAdjustmentsController : ControllerBase
                 Reference = request.Reference,
                 Note = request.Note,
                 CreatedByUserId = userId,
-                CreatedAtUtc = DateTime.UtcNow
+                CreatedAtUtc = now
             };
 
             _db.StockMovements.Add(movement);
+
+            var actorEmail =
+                User.FindFirstValue(ClaimTypes.Email)
+                ?? User.Identity?.Name
+                ?? "Unknown";
+
+            _db.AuditEntries.Add(new AuditEntry
+            {
+                TenantId = tenantId,
+                ActorUserId = userId,
+                ActorEmail = actorEmail,
+                Action = "StockAdjusted",
+                EntityName = "StockMovement",
+                EntityId = movement.Id.ToString(),
+                Details = $"Stock adjustment ({request.Direction} {request.Quantity}) for product {request.ProductId} at warehouse {request.WarehouseId}. New balance: {newBalance}.",
+                CreatedAtUtc = now
+            });
 
             await _db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
