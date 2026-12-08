@@ -198,5 +198,22 @@ b.Entity<StockMovement>(e =>
             e.Property(x => x.EntityName).HasMaxLength(100).IsRequired(); e.Property(x => x.EntityId).HasMaxLength(100); e.Property(x => x.Details).HasMaxLength(2000);
             e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
         });
+
+        if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
+        {
+            foreach (var entityType in b.Model.GetEntityTypes())
+            {
+                var dateTimeOffsetProperties = entityType.ClrType
+                    .GetProperties()
+                    .Where(p => p.PropertyType == typeof(DateTimeOffset) || p.PropertyType == typeof(DateTimeOffset?));
+
+                foreach (var property in dateTimeOffsetProperties)
+                {
+                    b.Entity(entityType.Name)
+                        .Property(property.Name)
+                        .HasConversion(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.DateTimeOffsetToBinaryConverter());
+                }
+            }
+        }
     }
 }
