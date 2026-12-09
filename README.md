@@ -1,4 +1,4 @@
-# Bank-Sponsored Inventory System — Backend API
+Inventory System — Backend API
 
 Multi-tenant inventory, procurement, sales, stock ledger, and reporting Web API built with **ASP.NET Core 10**, **Entity Framework Core**, and **SQL Server**.
 
