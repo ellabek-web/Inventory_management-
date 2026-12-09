@@ -1,0 +1,138 @@
+import { useEffect, useState } from 'react'
+import { api, type DashboardSummary } from '../api'
+
+const money = new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'ETB',
+  maximumFractionDigits: 0,
+})
+
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+
+export default function DashboardPage() {
+  const [summary, setSummary] = useState<DashboardSummary | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api.dashboard().then(setSummary).catch((requestError) => {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load dashboard.')
+    })
+  }, [])
+
+  if (error) return <div className="alert error">{error}</div>
+  if (!summary) return <div className="loading-state"><span className="spinner" /> Loading workspace data…</div>
+
+  const cards = [
+    {
+      label: 'Inventory value',
+      value: money.format(summary.totalInventoryCostValue),
+      detail: `${number.format(summary.totalQuantityOnHand)} units on hand`,
+      accent: 'teal',
+    },
+    {
+      label: 'Completed sales',
+      value: money.format(summary.completedSalesAmount),
+      detail: `${summary.completedSalesCount} completed orders`,
+      accent: 'amber',
+    },
+    {
+      label: 'Payments received',
+      value: money.format(summary.totalPaymentsReceived),
+      detail: `${money.format(summary.totalOutstandingAmount)} outstanding`,
+      accent: 'purple',
+    },
+    {
+      label: 'Active catalog',
+      value: number.format(summary.activeProductCount),
+      detail: `${summary.activeWarehouseCount} active warehouses`,
+      accent: 'blue',
+    },
+  ]
+
+  return (
+    <div className="dashboard-page">
+      <section className="welcome-banner">
+        <div>
+          <p className="eyebrow">MONDAY OPERATIONS BRIEF</p>
+          <h2>Good morning, Elias.</h2>
+          <p>Here is the pulse of your inventory today.</p>
+        </div>
+        <div className="banner-mark">↗</div>
+      </section>
+
+      <div className="stats-grid">
+        {cards.map((card) => (
+          <article className={`stat-card ${card.accent}`} key={card.label}>
+            <div className="stat-card-top">
+              <span>{card.label}</span>
+              <span className="stat-arrow">↗</span>
+            </div>
+            <strong>{card.value}</strong>
+            <small>{card.detail}</small>
+          </article>
+        ))}
+      </div>
+
+      <div className="dashboard-grid">
+        <section className="panel activity-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">WORKFLOW SNAPSHOT</p>
+              <h3>What needs attention</h3>
+            </div>
+            <span className="panel-icon">◒</span>
+          </div>
+          <div className="workflow-list">
+            <WorkflowItem
+              label="Draft purchases"
+              value={summary.draftPurchaseCount}
+              detail="Awaiting receipt"
+              tone="amber"
+            />
+            <WorkflowItem
+              label="Draft sales"
+              value={summary.draftSalesCount}
+              detail="Awaiting completion"
+              tone="purple"
+            />
+            <WorkflowItem
+              label="Active warehouses"
+              value={summary.activeWarehouseCount}
+              detail="Ready for movement"
+              tone="teal"
+            />
+          </div>
+        </section>
+
+        <section className="panel insight-panel">
+          <div className="insight-glow" />
+          <p className="eyebrow">LEDGER PRINCIPLE</p>
+          <h3>Every movement tells the story.</h3>
+          <p>Inventory balances are calculated from purchase, sale, adjustment, and transfer movements—so your numbers stay traceable.</p>
+          <div className="ledger-line"><span /> <span /> <span /> <span /> <b>→</b></div>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function WorkflowItem({
+  label,
+  value,
+  detail,
+  tone,
+}: {
+  label: string
+  value: number
+  detail: string
+  tone: string
+}) {
+  return (
+    <div className="workflow-item">
+      <span className={`workflow-dot ${tone}`} />
+      <div><strong>{label}</strong><small>{detail}</small></div>
+      <b>{value}</b>
+    </div>
+  )
+}
+
