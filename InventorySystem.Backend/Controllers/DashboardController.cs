@@ -138,6 +138,30 @@ public sealed class DashboardController : ControllerBase
             amount => (decimal?)amount,
             cancellationToken) ?? 0m;
 
+    // 8b. Calculate low-stock active products (total on-hand across active warehouses <= ReorderLevel).
+    var lowStockQuery =
+        from p in _db.Products.AsNoTracking()
+        where p.TenantId == tenantId && p.IsActive && p.ReorderLevel > 0
+        join m in _db.StockMovements.AsNoTracking()
+                .Where(m => m.TenantId == tenantId && m.Warehouse.IsActive)
+            on p.Id equals m.ProductId into movementGroup
+        let quantityOnHand = movementGroup.Sum(m => (decimal?)m.QuantityChange) ?? 0m
+        where quantityOnHand <= p.ReorderLevel
+        orderby quantityOnHand - p.ReorderLevel, p.Name
+        select new
+        {
+            productId = p.Id,
+            productName = p.Name,
+            sku = p.Sku,
+            unitOfMeasure = p.UnitOfMeasure,
+            quantityOnHand,
+            reorderLevel = p.ReorderLevel
+        };
+
+    var lowStockCount = await lowStockQuery.CountAsync(cancellationToken);
+    var lowStockProducts = await lowStockQuery
+        .Take(10)
+        .ToListAsync(cancellationToken);
 
     // 9. Return inventory and purchase summary.
     return Ok(new
@@ -153,9 +177,9 @@ public sealed class DashboardController : ControllerBase
         completedSalesAmount,
         draftSalesCount,
         totalPaymentsReceived,
-        totalOutstandingAmount
-
-        
+        totalOutstandingAmount,
+        lowStockCount,
+        lowStockProducts
     });
 
 

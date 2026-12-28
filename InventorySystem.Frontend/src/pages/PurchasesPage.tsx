@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { api, type Product, type Purchase, type PurchaseDetail, type Warehouse } from '../api'
 import { useAuth } from '../auth'
 import Pagination from '../components/Pagination'
+import ReturnOrderModal from '../components/ReturnOrderModal'
 
 type PurchaseLine = {
   productId: string
@@ -30,6 +31,7 @@ export default function PurchasesPage() {
   const [receiveWarehouse, setReceiveWarehouse] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<PurchaseDetail | null>(null)
   const [editingPurchase, setEditingPurchase] = useState<PurchaseDetail | null>(null)
+  const [returningPurchase, setReturningPurchase] = useState<PurchaseDetail | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -330,11 +332,11 @@ export default function PurchasesPage() {
           </span>
         </div>
         <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Supplier</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead><tbody>
-          {purchases.map((purchase) => <tr key={purchase.id}><td className="mono">{purchase.reference}</td><td>{purchase.supplierName}</td><td>{purchase.itemCount}</td><td>{purchase.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td><span className={`status-badge ${purchase.status === 'Received' ? 'success' : purchase.status === 'Cancelled' ? 'muted' : 'warning'}`}>{purchase.status}</span></td><td>{new Date(purchase.createdAtUtc).toLocaleDateString()}</td><td><div className="action-group"><button className="text-button" onClick={() => void openDetails(purchase)}>Details</button>{user?.role === 'Admin' && purchase.status === 'Draft' && <><button className="text-button" onClick={() => void openEdit(purchase)}>Edit</button><select value={receiveWarehouse[purchase.id] ?? ''} onChange={(event) => setReceiveWarehouse({ ...receiveWarehouse, [purchase.id]: event.target.value })}><option value="">Warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code}</option>)}</select><button className="text-button" onClick={() => void receive(purchase)}>Receive</button><button className="text-button danger-text" onClick={() => void cancel(purchase)}>Cancel</button></>}</div></td></tr>)}
+          {purchases.map((purchase) => <tr key={purchase.id}><td className="mono">{purchase.reference}</td><td>{purchase.supplierName}</td><td>{purchase.itemCount}</td><td>{purchase.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td><span className={`status-badge ${purchase.status === 'Received' ? 'success' : purchase.status === 'Cancelled' ? 'muted' : 'warning'}`}>{purchase.status}</span></td><td>{new Date(purchase.createdAtUtc).toLocaleDateString()}</td><td><div className="action-group"><button className="text-button" onClick={() => void openDetails(purchase)}>Details</button>{user?.role === 'Admin' && purchase.status === 'Received' && <button className="text-button" onClick={() => void api.purchase(purchase.id).then(setReturningPurchase).catch((e) => setError(e instanceof Error ? e.message : 'Unable to load purchase.'))}>Return</button>}{user?.role === 'Admin' && purchase.status === 'Draft' && <><button className="text-button" onClick={() => void openEdit(purchase)}>Edit</button><select value={receiveWarehouse[purchase.id] ?? ''} onChange={(event) => setReceiveWarehouse({ ...receiveWarehouse, [purchase.id]: event.target.value })}><option value="">Warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code}</option>)}</select><button className="text-button" onClick={() => void receive(purchase)}>Receive</button><button className="text-button danger-text" onClick={() => void cancel(purchase)}>Cancel</button></>}</div></td></tr>)}
         </tbody></table>{purchases.length === 0 && <div className="empty-state"><span>↓</span><strong>No purchases found</strong><small>Create a draft purchase to begin.</small></div>}</div>
         <Pagination page={page} totalPages={totalPages} totalCount={totalCount} onPageChange={setPage} />
       </section>
-      {detail && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}><section className="modal" role="dialog" aria-modal="true"><div className="modal-heading"><div><p className="eyebrow">PURCHASE DETAIL</p><h3>{detail.reference}</h3></div><button className="icon-button" onClick={() => setDetail(null)} aria-label="Close details">×</button></div><p className="modal-subtitle">{detail.supplierName} · <strong>{detail.status}</strong></p><div className="detail-list">{detail.items.map((item) => <div className="detail-row" key={item.id}><div><strong>{item.productName}</strong><small>{item.quantity} units · {item.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2 })} each</small></div><b>{item.lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</b></div>)}</div><div className="detail-total"><span>Total</span><strong>{detail.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div></section></div>}
+      {detail && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}><section className="modal printable-slip" role="dialog" aria-modal="true"><div className="modal-heading"><div><p className="eyebrow">{user?.businessName ? `${user.businessName.toUpperCase()} · ` : ''}PURCHASE ORDER SLIP</p><h3>{detail.reference}</h3></div><div className="action-group no-print"><button type="button" className="button secondary" onClick={() => window.print()}>Print</button><button type="button" className="icon-button" onClick={() => setDetail(null)} aria-label="Close details">×</button></div></div><p className="modal-subtitle">{detail.supplierName} · {new Date(detail.createdAtUtc).toLocaleDateString()} · <strong>{detail.status}</strong></p><div className="detail-list">{detail.items.map((item) => <div className="detail-row" key={item.id}><div><strong>{item.productName}</strong><small>{item.quantity} units · {item.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2 })} each</small></div><b>{item.lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</b></div>)}</div><div className="detail-total"><span>Total</span><strong>{detail.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div></section></div>}
       {editingPurchase && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingPurchase(null) }}>
           <form className="modal modal-wide" onSubmit={saveEdit}>
@@ -347,6 +349,23 @@ export default function PurchasesPage() {
             <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setEditingPurchase(null)}>Cancel</button><button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button></div>
           </form>
         </div>
+      )}
+      {returningPurchase && (
+        <ReturnOrderModal
+          title={`Return ${returningPurchase.reference}`}
+          subtitle={`Supplier: ${returningPurchase.supplierName}`}
+          warehouses={warehouses}
+          items={returningPurchase.items.map((item) => ({
+            productId: item.productId,
+            productName: item.productName,
+            maxQuantity: item.quantity,
+          }))}
+          onClose={() => setReturningPurchase(null)}
+          onSubmit={async (payload) => {
+            await api.returnPurchase(returningPurchase.id, payload)
+            await load()
+          }}
+        />
       )}
     </div>
   )

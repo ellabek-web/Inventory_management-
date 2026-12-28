@@ -10,6 +10,7 @@ public sealed class Product
     public string UnitOfMeasure { get; set; } = "piece";
     public decimal UnitCost { get; set; }
     public decimal SellingPrice { get; set; }
+    public decimal ReorderLevel { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public ICollection<StockMovement> StockMovements { get; set; } = new List<StockMovement>();

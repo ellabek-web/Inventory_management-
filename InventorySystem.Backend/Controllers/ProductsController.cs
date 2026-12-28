@@ -148,6 +148,7 @@ public sealed class ProductsController : ControllerBase
                 p.UnitOfMeasure,
                 p.UnitCost,
                 p.SellingPrice,
+                p.ReorderLevel,
                 p.IsActive,
                 p.CreatedAtUtc
             })
@@ -182,6 +183,7 @@ public sealed class ProductsController : ControllerBase
                 p.UnitOfMeasure,
                 p.UnitCost,
                 p.SellingPrice,
+                p.ReorderLevel,
                 p.IsActive,
                 p.CreatedAtUtc
             })
@@ -251,6 +253,7 @@ public sealed class ProductsController : ControllerBase
             UnitOfMeasure = request.UnitOfMeasure.Trim(),
             UnitCost = request.UnitCost,
             SellingPrice = request.SellingPrice,
+            ReorderLevel = request.ReorderLevel,
             IsActive = true
         };
 
@@ -293,6 +296,7 @@ public sealed class ProductsController : ControllerBase
                 product.UnitOfMeasure,
                 product.UnitCost,
                 product.SellingPrice,
+                product.ReorderLevel,
                 product.IsActive,
                 product.CreatedAtUtc
             });
@@ -355,6 +359,7 @@ public sealed class ProductsController : ControllerBase
         product.UnitOfMeasure = request.UnitOfMeasure.Trim();
         product.UnitCost = request.UnitCost;
         product.SellingPrice = request.SellingPrice;
+        product.ReorderLevel = request.ReorderLevel;
 
         _db.AuditEntries.Add(new AuditEntry
         {

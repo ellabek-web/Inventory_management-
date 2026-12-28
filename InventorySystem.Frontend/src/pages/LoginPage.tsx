@@ -5,8 +5,9 @@ import { ApiError } from '../api'
 import { useAuth } from '../auth'
 
 export default function LoginPage() {
-  const { login } = useAuth()
+  const { login, registerTenant } = useAuth()
   const navigate = useNavigate()
+  const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [businessName, setBusinessName] = useState('Elias Plc')
@@ -16,16 +17,24 @@ export default function LoginPage() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError('')
+    if (mode === 'register' && password.length < 12) {
+      setError('Administrator password must be at least 12 characters long.')
+      return
+    }
     setSubmitting(true)
 
     try {
-      await login(email, password, businessName)
+      if (mode === 'register') {
+        await registerTenant(businessName, email, password)
+      } else {
+        await login(email, password, businessName)
+      }
       navigate('/')
     } catch (loginError) {
       setError(
         loginError instanceof ApiError
           ? loginError.message
-          : 'Unable to sign in. Check the API connection and your credentials.',
+          : 'Unable to complete request. Check the API connection and your credentials.',
       )
     } finally {
       setSubmitting(false)
@@ -63,9 +72,13 @@ export default function LoginPage() {
             <div className="brand-mark">IS</div>
             <strong>InventoryOS</strong>
           </div>
-          <p className="eyebrow">WELCOME BACK</p>
-          <h2>Sign in to your workspace</h2>
-          <p className="muted">Use your administrator account to continue.</p>
+          <p className="eyebrow">{mode === 'login' ? 'WELCOME BACK' : 'NEW WORKSPACE'}</p>
+          <h2>{mode === 'login' ? 'Sign in to your workspace' : 'Register your business'}</h2>
+          <p className="muted">
+            {mode === 'login'
+              ? 'Use your administrator or staff account to continue.'
+              : 'Create a new tenant workspace and administrator account.'}
+          </p>
 
           <form onSubmit={handleSubmit} className="form-stack">
             <label>
@@ -85,9 +98,10 @@ export default function LoginPage() {
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="Enter your password"
+                placeholder={mode === 'register' ? 'Minimum 12 characters' : 'Enter your password'}
+                minLength={mode === 'register' ? 12 : undefined}
                 required
-                autoComplete="current-password"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
               />
             </label>
             <label>
@@ -97,6 +111,7 @@ export default function LoginPage() {
                 value={businessName}
                 onChange={(event) => setBusinessName(event.target.value)}
                 placeholder="Elias Plc"
+                required={mode === 'register'}
               />
               <small className="field-help">Used to identify your tenant.</small>
             </label>
@@ -104,11 +119,26 @@ export default function LoginPage() {
             {error && <div className="alert error">{error}</div>}
 
             <button className="button primary wide" disabled={submitting}>
-              {submitting ? 'Signing in…' : 'Sign in'} <span>→</span>
+              {submitting
+                ? (mode === 'register' ? 'Creating workspace…' : 'Signing in…')
+                : (mode === 'register' ? 'Create workspace' : 'Sign in')} <span>→</span>
             </button>
           </form>
 
-          <p className="login-footer">Protected by tenant-scoped access controls.</p>
+          <p className="login-footer">
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                setMode((current) => (current === 'login' ? 'register' : 'login'))
+                setError('')
+              }}
+            >
+              {mode === 'login'
+                ? 'Need a new business workspace? Register here'
+                : 'Already have a workspace? Sign in'}
+            </button>
+          </p>
         </div>
       </section>
     </main>

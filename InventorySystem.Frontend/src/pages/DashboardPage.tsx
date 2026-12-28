@@ -96,6 +96,12 @@ export default function DashboardPage() {
               tone="purple"
             />
             <WorkflowItem
+              label="Low-stock products"
+              value={summary.lowStockCount}
+              detail="At or below reorder level"
+              tone={summary.lowStockCount > 0 ? 'amber' : 'teal'}
+            />
+            <WorkflowItem
               label="Active warehouses"
               value={summary.activeWarehouseCount}
               detail="Ready for movement"
@@ -112,6 +118,40 @@ export default function DashboardPage() {
           <div className="ledger-line"><span /> <span /> <span /> <span /> <b>→</b></div>
         </section>
       </div>
+
+      {summary.lowStockProducts.length > 0 && (
+        <section className="panel table-panel">
+          <div className="panel-heading section-heading">
+            <div>
+              <p className="eyebrow">REORDER ALERTS</p>
+              <h3>Low-stock products</h3>
+            </div>
+            <span className="status-badge warning">{summary.lowStockCount} alert{summary.lowStockCount === 1 ? '' : 's'}</span>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>SKU</th>
+                  <th>On hand</th>
+                  <th>Reorder level</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.lowStockProducts.map((item) => (
+                  <tr key={item.productId}>
+                    <td><strong>{item.productName}</strong> <small>({item.unitOfMeasure})</small></td>
+                    <td className="mono">{item.sku}</td>
+                    <td><span className="status-badge warning">{number.format(item.quantityOnHand)}</span></td>
+                    <td>{number.format(item.reorderLevel)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

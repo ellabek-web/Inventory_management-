@@ -1,10 +1,14 @@
+import { useState, type FormEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { api } from '../api'
 import { useAuth } from '../auth'
 
 const navigation = [
   { label: 'Overview', path: '/', icon: '⌂' },
   { label: 'Products', path: '/products', icon: '◈' },
   { label: 'Warehouses', path: '/warehouses', icon: '▦' },
+  { label: 'Suppliers', path: '/suppliers', icon: '◎' },
+  { label: 'Customers', path: '/customers', icon: '◉' },
   { label: 'Purchases', path: '/purchases', icon: '↓' },
   { label: 'Sales', path: '/sales', icon: '↑' },
   { label: 'Stock control', path: '/stock', icon: '⇄' },
@@ -18,6 +22,51 @@ export default function AppLayout() {
   const location = useLocation()
   const currentLabel =
     navigation.find((item) => item.path === location.pathname)?.label ?? 'Workspace'
+  const tenantLabel = (user?.businessName?.trim() || 'WORKSPACE').toUpperCase()
+
+  const [showPasswordModal, setShowPasswordModal] = useState(false)
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  })
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordSuccess, setPasswordSuccess] = useState('')
+  const [passwordSaving, setPasswordSaving] = useState(false)
+
+  function openPasswordModal() {
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    setPasswordError('')
+    setPasswordSuccess('')
+    setShowPasswordModal(true)
+  }
+
+  async function submitChangePassword(event: FormEvent) {
+    event.preventDefault()
+    if (passwordForm.newPassword.length < 12) {
+      setPasswordError('New password must be at least 12 characters long.')
+      return
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordError('New password and confirmation do not match.')
+      return
+    }
+
+    setPasswordSaving(true)
+    setPasswordError('')
+    try {
+      const result = await api.changePassword({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      })
+      setPasswordSuccess(result.message)
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    } catch (requestError) {
+      setPasswordError(requestError instanceof Error ? requestError.message : 'Unable to change password.')
+    } finally {
+      setPasswordSaving(false)
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -63,6 +112,13 @@ export default function AppLayout() {
             API connected
           </div>
           <button
+            type="button"
+            className="text-button"
+            onClick={openPasswordModal}
+          >
+            Change password
+          </button>
+          <button
             className="user-card"
             onClick={() => {
               logout()
@@ -82,7 +138,7 @@ export default function AppLayout() {
       <main className="main-content">
         <header className="topbar">
           <div>
-            <p className="eyebrow">ELIAS PLC / {currentLabel.toUpperCase()}</p>
+            <p className="eyebrow">{tenantLabel} / {currentLabel.toUpperCase()}</p>
             <h1>{currentLabel}</h1>
           </div>
           <div className="topbar-meta">
@@ -98,6 +154,75 @@ export default function AppLayout() {
           <Outlet />
         </div>
       </main>
+      {showPasswordModal && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowPasswordModal(false)
+          }}
+        >
+          <form className="modal" role="dialog" aria-modal="true" aria-labelledby="change-password-title" onSubmit={(event) => void submitChangePassword(event)}>
+            <div className="modal-heading">
+              <div>
+                <p className="eyebrow">ACCOUNT SECURITY</p>
+                <h3 id="change-password-title">Change password</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setShowPasswordModal(false)}
+                aria-label="Close change password form"
+              >
+                ×
+              </button>
+            </div>
+            <p className="modal-subtitle">Use at least 12 characters for your new password.</p>
+            <div className="modal-form">
+              <label>
+                Current password
+                <input
+                  type="password"
+                  value={passwordForm.currentPassword}
+                  onChange={(event) => setPasswordForm({ ...passwordForm, currentPassword: event.target.value })}
+                  required
+                  autoFocus
+                />
+              </label>
+              <label>
+                New password
+                <input
+                  type="password"
+                  minLength={12}
+                  value={passwordForm.newPassword}
+                  onChange={(event) => setPasswordForm({ ...passwordForm, newPassword: event.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                Confirm new password
+                <input
+                  type="password"
+                  minLength={12}
+                  value={passwordForm.confirmPassword}
+                  onChange={(event) => setPasswordForm({ ...passwordForm, confirmPassword: event.target.value })}
+                  required
+                />
+              </label>
+            </div>
+            {passwordError && <div className="alert error">{passwordError}</div>}
+            {passwordSuccess && <div className="alert success">{passwordSuccess}</div>}
+            <div className="modal-actions">
+              <button type="button" className="button secondary" onClick={() => setShowPasswordModal(false)}>
+                Close
+              </button>
+              <button type="submit" className="button primary" disabled={passwordSaving}>
+                {passwordSaving ? 'Updating…' : 'Update password'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

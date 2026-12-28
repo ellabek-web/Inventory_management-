@@ -45,3 +45,37 @@ label { color: #65777e; font-size: 11px; font-weight: 700; display: grid; gap: 7
 .fullscreen-loading { min-height: 100vh; display: grid; place-items: center; color: #74818a; font-size: 13px; gap: 10px; }.login-page { min-height: 100vh; display: grid; grid-template-columns: 1.02fr .98fr; background: white; }.login-visual { position: relative; overflow: hidden; background: #102b38; color: white; padding: 42px 8vw; }.login-visual:before { content: ''; position: absolute; inset: 0; opacity: .2; background-image: linear-gradient(rgba(255,255,255,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px); background-size: 42px 42px; mask-image: linear-gradient(to bottom right, black, transparent 80%); }.login-visual-content { position: relative; height: 100%; display: flex; flex-direction: column; }.login-quote { margin-top: auto; margin-bottom: 100px; max-width: 460px; }.login-quote .eyebrow { color: #65d0c2; }.login-quote h1 { margin: 14px 0 15px; color: white; font-size: clamp(36px, 4vw, 58px); line-height: 1.02; letter-spacing: -2px; }.login-quote > p:last-child { color: #a9c7cc; font-size: 15px; line-height: 1.7; max-width: 370px; }.login-orbit { position: absolute; border: 1px solid rgba(80, 204, 189, .22); border-radius: 50%; }.orbit-one { width: 530px; height: 530px; right: -250px; top: 5%; }.orbit-two { width: 300px; height: 300px; right: -120px; top: 22%; border-color: rgba(255,255,255,.1); }.login-stat-row { display: flex; gap: 42px; border-top: 1px solid rgba(255,255,255,.13); padding-top: 19px; }.login-stat-row strong, .login-stat-row span { display: block; }.login-stat-row strong { color: #65d0c2; font-size: 18px; }.login-stat-row span { color: #829ca3; font-size: 10px; margin-top: 4px; }.login-panel { display: grid; place-items: center; padding: 35px; }.login-form-wrap { width: min(390px, 100%); }.login-form-wrap h2 { margin: 10px 0 7px; font-size: 28px; letter-spacing: -1px; }.login-form-wrap .muted { font-size: 12px; }.form-stack { display: grid; gap: 17px; margin-top: 31px; }.field-help { color: #9aa8ac; font-weight: 400; font-size: 10px; }.login-footer { color: #9aa8ac; font-size: 10px; text-align: center; margin-top: 38px; }.mobile-brand { display: none; }
 @media (max-width: 900px) { .sidebar { width: 210px; flex-basis: 210px; }.topbar, .page-content { padding-left: 28px; padding-right: 28px; }.stats-grid { grid-template-columns: repeat(2, 1fr); }.dashboard-grid { grid-template-columns: 1fr; }.warehouse-grid { grid-template-columns: repeat(2, 1fr); }.operation-grid { grid-template-columns: 1fr; } }
 @media (max-width: 680px) { .app-shell { display: block; }.sidebar { width: 100%; padding: 15px 16px; }.mobile-logout-button { display: inline-flex; align-items: center; }.workspace-label, .sidebar-footer { display: none; }.primary-nav { display: flex; margin-top: 14px; overflow-x: auto; }.nav-item { flex: 0 0 auto; padding: 9px 11px; }.topbar { height: auto; padding: 22px 18px; }.topbar-meta { display: none; }.page-content { padding: 24px 18px 40px; }.stats-grid, .warehouse-grid, .form-grid, .line-item-row { grid-template-columns: 1fr; }.dashboard-grid { gap: 14px; }.form-grid .field-wide { grid-column: auto; }.line-item-meta { flex-direction: row; justify-content: space-between; align-items: center; width: 100%; }.table-toolbar { display: grid; }.table-toolbar select, .table-toolbar input[type="date"] { width: 100%; }.date-filter { width: 100%; justify-content: space-between; }.pagination-bar { flex-wrap: wrap; gap: 10px; }.pagination-actions { width: 100%; justify-content: space-between; }.modal-backdrop { padding: 12px; }.modal { padding: 20px; }.resource-toolbar { align-items: flex-start; gap: 15px; flex-direction: column; }.login-page { display: block; }.login-visual { min-height: 280px; padding: 24px; }.login-visual .login-quote { margin-top: 55px; margin-bottom: 0; }.login-quote h1 { font-size: 35px; }.login-stat-row { display: none; }.login-panel { padding: 42px 24px; }.mobile-brand { display: flex; margin-bottom: 38px; } }
+
+@media print {
+  .sidebar,
+  .topbar,
+  .no-print,
+  .resource-page > *:not(.modal-backdrop) {
+    display: none !important;
+  }
+
+  .app-shell,
+  .main-content,
+  .page-content {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+  }
+
+  .modal-backdrop {
+    position: static !important;
+    display: block !important;
+    padding: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+  }
+
+  .modal.printable-slip {
+    width: 100% !important;
+    max-height: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+  }
+}

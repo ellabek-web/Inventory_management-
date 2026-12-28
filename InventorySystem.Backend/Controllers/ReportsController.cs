@@ -26,6 +26,7 @@ public sealed class ReportsController : ControllerBase
         [FromQuery] Guid? productId,
         [FromQuery] Guid? warehouseId,
         [FromQuery] string? search,
+        [FromQuery] bool lowStockOnly = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
@@ -118,6 +119,13 @@ public sealed class ReportsController : ControllerBase
                     movement.WarehouseId
                 }
                 into movementGroup
+            let quantityOnHand =
+                movementGroup.Sum(
+                    m => (decimal?)m.QuantityChange) ?? 0m
+            let isLowStock =
+                product.ReorderLevel > 0 &&
+                quantityOnHand <= product.ReorderLevel
+            where !lowStockOnly || isLowStock
             select new
             {
                 ProductId = product.Id,
@@ -126,12 +134,12 @@ public sealed class ReportsController : ControllerBase
                 Barcode = product.Barcode,
                 UnitOfMeasure = product.UnitOfMeasure,
                 UnitCost = product.UnitCost,
+                ReorderLevel = product.ReorderLevel,
+                IsLowStock = isLowStock,
                 WarehouseId = warehouse.Id,
                 WarehouseName = warehouse.Name,
                 WarehouseCode = warehouse.Code,
-                QuantityOnHand =
-                    movementGroup.Sum(
-                        m => (decimal?)m.QuantityChange) ?? 0m
+                QuantityOnHand = quantityOnHand
             };
 
         // 8. Count records before pagination

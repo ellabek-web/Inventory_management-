@@ -11,6 +11,7 @@ const initialForm = {
   unitOfMeasure: 'piece',
   unitCost: '',
   sellingPrice: '',
+  reorderLevel: '0',
 }
 
 export default function ProductsPage() {
@@ -57,6 +58,7 @@ export default function ProductsPage() {
         ...form,
         unitCost: Number(form.unitCost),
         sellingPrice: Number(form.sellingPrice),
+        reorderLevel: Number(form.reorderLevel || 0),
       })
       setForm(initialForm)
       setShowForm(false)
@@ -87,6 +89,7 @@ export default function ProductsPage() {
       unitOfMeasure: product.unitOfMeasure,
       unitCost: String(product.unitCost),
       sellingPrice: String(product.sellingPrice),
+      reorderLevel: String(product.reorderLevel ?? 0),
     })
   }
 
@@ -100,6 +103,7 @@ export default function ProductsPage() {
         ...editForm,
         unitCost: Number(editForm.unitCost),
         sellingPrice: Number(editForm.sellingPrice),
+        reorderLevel: Number(editForm.reorderLevel || 0),
       })
       setEditingProduct(null)
       await loadProducts()
@@ -137,6 +141,7 @@ export default function ProductsPage() {
             <Field label="Unit" value={form.unitOfMeasure} onChange={(value) => setForm({ ...form, unitOfMeasure: value })} required />
             <Field label="Unit cost" type="number" step="0.01" value={form.unitCost} onChange={(value) => setForm({ ...form, unitCost: value })} required />
             <Field label="Selling price" type="number" step="0.01" value={form.sellingPrice} onChange={(value) => setForm({ ...form, sellingPrice: value })} required />
+            <Field label="Reorder level" type="number" step="0.001" value={form.reorderLevel} onChange={(value) => setForm({ ...form, reorderLevel: value })} />
           </div>
           <div className="form-actions">
             <button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save product'}</button>
@@ -164,7 +169,7 @@ export default function ProductsPage() {
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Cost</th><th>Sell price</th><th>Status</th><th /></tr></thead>
+              <thead><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Cost</th><th>Sell price</th><th>Reorder</th><th>Status</th><th /></tr></thead>
               <tbody>
                 {products.map((product) => (
                   <tr key={product.id}>
@@ -173,6 +178,7 @@ export default function ProductsPage() {
                     <td>{product.unitOfMeasure}</td>
                     <td>{product.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                     <td>{product.sellingPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td>{product.reorderLevel > 0 ? product.reorderLevel.toLocaleString() : '—'}</td>
                     <td><span className={`status-badge ${product.isActive ? 'success' : 'muted'}`}>{product.isActive ? 'Active' : 'Inactive'}</span></td>
                     <td><div className="action-group"><button className="text-button" onClick={() => openEdit(product)}>Edit</button><button className="text-button" onClick={() => void toggleProduct(product)}>{product.isActive ? 'Deactivate' : 'Activate'}</button></div></td>
                   </tr>
@@ -197,6 +203,7 @@ export default function ProductsPage() {
               <Field label="Unit" value={editForm.unitOfMeasure} onChange={(value) => setEditForm({ ...editForm, unitOfMeasure: value })} required />
               <Field label="Unit cost" type="number" step="0.01" value={editForm.unitCost} onChange={(value) => setEditForm({ ...editForm, unitCost: value })} required />
               <Field label="Selling price" type="number" step="0.01" value={editForm.sellingPrice} onChange={(value) => setEditForm({ ...editForm, sellingPrice: value })} required />
+              <Field label="Reorder level" type="number" step="0.001" value={editForm.reorderLevel} onChange={(value) => setEditForm({ ...editForm, reorderLevel: value })} />
             </div>
             <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setEditingProduct(null)}>Cancel</button><button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button></div>
           </form>

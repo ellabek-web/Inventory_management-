@@ -12,6 +12,9 @@ public sealed class Sale
 
     public string Reference { get; set; } = string.Empty;
 
+    public Guid? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+
     public string? CustomerName { get; set; }
 
     public string? CustomerPhone { get; set; }

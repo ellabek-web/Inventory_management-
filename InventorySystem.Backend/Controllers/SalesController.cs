@@ -25,7 +25,7 @@ public sealed class SalesController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Staff")]
     public async Task<IActionResult> CreateDraft(
         [FromBody] CreateSaleRequest request,
         CancellationToken cancellationToken)
@@ -308,7 +308,7 @@ public sealed class SalesController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Staff")]
     public async Task<IActionResult> UpdateDraft(
         Guid id,
         [FromBody] UpdateSaleRequest request,
@@ -583,7 +583,7 @@ public sealed class SalesController : ControllerBase
     }
 
     [HttpPost("{id:guid}/cancel")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Staff")]
     public async Task<IActionResult> CancelDraft(
         Guid id,
         CancellationToken cancellationToken)
@@ -762,7 +762,7 @@ public sealed class SalesController : ControllerBase
 
     
     [HttpPost("{id:guid}/complete")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Staff")]
     public async Task<IActionResult> CompleteSale(
         Guid id,
         CancellationToken cancellationToken)
@@ -954,7 +954,7 @@ public sealed class SalesController : ControllerBase
 
 
     [HttpPost("{id:guid}/payments")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Staff")]
     public async Task<IActionResult> RecordPayment(
         Guid id,
         [FromBody] RecordSalePaymentRequest request,
@@ -1470,5 +1470,92 @@ public sealed class SalesController : ControllerBase
         });
     }
 
+    [HttpPost("{id:guid}/return")]
+    [Authorize(Roles = "Admin,Staff")]
+    public async Task<IActionResult> ReturnSale(
+        Guid id,
+        [FromBody] ReturnOrderRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirst("tenant_id")?.Value, out var tenantId))
+            return Unauthorized();
+        if (!Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+            return Unauthorized();
+        var actorEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? User.Identity?.Name ?? "Unknown";
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        var sale = await _db.Sales
+            .Include(s => s.Items)
+            .FirstOrDefaultAsync(s => s.Id == id && s.TenantId == tenantId, cancellationToken);
+
+        if (sale is null)
+            return NotFound(new { message = "Sale not found." });
+
+        if (sale.Status != "Completed")
+            return Conflict(new { message = "Only completed sales can be returned." });
+
+        var targetWarehouseId = request.WarehouseId.HasValue && request.WarehouseId.Value != Guid.Empty
+            ? request.WarehouseId.Value
+            : sale.WarehouseId;
+
+        var warehouse = await _db.Warehouses
+            .FirstOrDefaultAsync(w => w.Id == targetWarehouseId && w.TenantId == tenantId && w.IsActive, cancellationToken);
+
+        if (warehouse is null)
+            return BadRequest(new { message = "Warehouse does not exist, is inactive, or does not belong to your business." });
+
+        var alreadyReturnedByProduct = await _db.StockMovements
+            .AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.Type == "SaleReturn" && m.Reference == sale.Reference)
+            .GroupBy(m => m.ProductId)
+            .Select(g => new { ProductId = g.Key, Returned = g.Sum(m => m.QuantityChange) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Returned, cancellationToken);
+
+        var note = string.IsNullOrWhiteSpace(request.Note)
+            ? $"Sale return for {sale.Reference}"
+            : request.Note.Trim();
+
+        foreach (var item in request.Items)
+        {
+            var soldItem = sale.Items.FirstOrDefault(i => i.ProductId == item.ProductId);
+            if (soldItem is null)
+                return BadRequest(new { message = "One or more products do not belong to this sale." });
+
+            var alreadyReturned = alreadyReturnedByProduct.GetValueOrDefault(item.ProductId, 0m);
+            if (alreadyReturned + item.Quantity > soldItem.Quantity)
+                return BadRequest(new { message = "Return quantity exceeds remaining sold quantity." });
+
+            _db.StockMovements.Add(new StockMovement
+            {
+                TenantId = tenantId,
+                ProductId = item.ProductId,
+                WarehouseId = warehouse.Id,
+                QuantityChange = item.Quantity,
+                Type = "SaleReturn",
+                Reference = sale.Reference,
+                Note = note,
+                CreatedByUserId = userId,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+        }
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = userId,
+            ActorEmail = actorEmail,
+            Action = "SaleReturned",
+            EntityName = "Sale",
+            EntityId = sale.Id.ToString(),
+            Details = $"Returned {request.Items.Count} item(s) from sale {sale.Reference} into warehouse {warehouse.Code}.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Ok(new { message = "Sale return recorded.", saleId = sale.Id, reference = sale.Reference });
+    }
 
 }

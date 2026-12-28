@@ -86,6 +86,67 @@ public sealed class AuthController : ControllerBase
             });
         }
 
+        return Ok(CreateJwtToken(user));
+    }
+
+    [HttpPost("register-tenant")]
+    [EnableRateLimiting("login")]
+    public async Task<ActionResult<LoginResponse>> RegisterTenant(
+        [FromBody] RegisterTenantRequest request,
+        CancellationToken cancellationToken)
+    {
+        var normalizedBusinessName = request.BusinessName.Trim();
+        var normalizedBusinessUpper = normalizedBusinessName.ToUpperInvariant();
+
+        var businessExists = await _db.BusinessTenants
+            .AnyAsync(t => t.BusinessName.ToUpper() == normalizedBusinessUpper, cancellationToken);
+
+        if (businessExists)
+        {
+            return Conflict(new
+            {
+                message = "A business with this name already exists."
+            });
+        }
+
+        var normalizedEmail = request.Email.Trim().ToUpperInvariant();
+
+        var tenant = new BusinessTenant
+        {
+            BusinessName = normalizedBusinessName
+        };
+
+        var user = new AppUser
+        {
+            Tenant = tenant,
+            Email = normalizedEmail,
+            Role = "Admin",
+            IsActive = true
+        };
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
+
+        _db.BusinessTenants.Add(tenant);
+        _db.AppUsers.Add(user);
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenant.Id,
+            ActorUserId = user.Id,
+            ActorEmail = user.Email,
+            Action = "TenantRegistered",
+            EntityName = "BusinessTenant",
+            EntityId = tenant.Id.ToString(),
+            Details = $"Registered business {tenant.BusinessName} with initial Admin {user.Email}.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, CreateJwtToken(user));
+    }
+
+    private LoginResponse CreateJwtToken(AppUser user)
+    {
         var keyText = _configuration["Jwt:Key"];
         if (string.IsNullOrWhiteSpace(keyText))
         {
@@ -139,11 +200,11 @@ public sealed class AuthController : ControllerBase
         var accessToken = new JwtSecurityTokenHandler()
             .WriteToken(token);
 
-        return Ok(new LoginResponse
+        return new LoginResponse
         {
             AccessToken = accessToken,
             ExpiresAtUtc = expiresAt
-        });
+        };
     }
 
     [Authorize]
@@ -214,8 +275,20 @@ public sealed class AuthController : ControllerBase
 
     [Authorize]
     [HttpGet("me")]
-    public IActionResult GetCurrentUser()
+    public async Task<IActionResult> GetCurrentUser(CancellationToken cancellationToken)
     {
+        var tenantValue = User.FindFirst("tenant_id")?.Value;
+        string? businessName = null;
+
+        if (Guid.TryParse(tenantValue, out var tenantId))
+        {
+            businessName = await _db.BusinessTenants
+                .AsNoTracking()
+                .Where(t => t.Id == tenantId)
+                .Select(t => t.BusinessName)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         return Ok(new
         {
             UserId = User.FindFirst(
@@ -227,7 +300,9 @@ public sealed class AuthController : ControllerBase
             Role = User.FindFirst(
                 ClaimTypes.Role)?.Value,
 
-            TenantId = User.FindFirst("tenant_id")?.Value
+            TenantId = tenantValue,
+
+            BusinessName = businessName
         });
     }
 

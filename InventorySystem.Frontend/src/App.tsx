@@ -11,6 +11,7 @@ import SalesPage from './pages/SalesPage'
 import StockPage from './pages/StockPage'
 import UsersPage from './pages/UsersPage'
 import WarehousesPage from './pages/WarehousesPage'
+import ContactsPage from './pages/ContactsPage'
 
 function ProtectedRoutes() {
   const { user, loading } = useAuth()
@@ -29,6 +30,8 @@ function ProtectedRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="warehouses" element={<WarehousesPage />} />
+        <Route path="suppliers" element={<ContactsPage kind="suppliers" />} />
+        <Route path="customers" element={<ContactsPage kind="customers" />} />
         <Route path="purchases" element={<PurchasesPage />} />
         <Route path="sales" element={<SalesPage />} />
         <Route path="stock" element={<StockPage />} />

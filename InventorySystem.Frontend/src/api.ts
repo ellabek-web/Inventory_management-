@@ -10,6 +10,16 @@ export type CurrentUser = {
   email: string
   role: 'Admin' | 'Staff'
   tenantId: string
+  businessName?: string | null
+}
+
+export type LowStockProduct = {
+  productId: string
+  productName: string
+  sku: string
+  unitOfMeasure: string
+  quantityOnHand: number
+  reorderLevel: number
 }
 
 export type DashboardSummary = {
@@ -25,6 +35,8 @@ export type DashboardSummary = {
   draftSalesCount: number
   totalPaymentsReceived: number
   totalOutstandingAmount: number
+  lowStockCount: number
+  lowStockProducts: LowStockProduct[]
 }
 
 export type Product = {
@@ -35,6 +47,7 @@ export type Product = {
   unitOfMeasure: string
   unitCost: number
   sellingPrice: number
+  reorderLevel: number
   isActive: boolean
   createdAtUtc: string
 }
@@ -133,6 +146,55 @@ export type AuditEntry = {
   createdAtUtc: string
 }
 
+export type StockBalanceReportItem = {
+  productId: string
+  productName: string
+  sku: string
+  barcode: string | null
+  unitOfMeasure: string
+  unitCost: number
+  reorderLevel: number
+  isLowStock: boolean
+  warehouseId: string
+  warehouseName: string
+  warehouseCode: string
+  quantityOnHand: number
+}
+
+export type StockMovementReportItem = {
+  id: string
+  productId: string
+  productName: string
+  sku: string
+  warehouseId: string
+  warehouseName: string
+  warehouseCode: string
+  type: string
+  direction: 'IN' | 'OUT' | 'NONE'
+  quantityChange: number
+  reference: string | null
+  note: string | null
+  createdAtUtc: string
+}
+
+export type PaginatedResponse<T> = {
+  page: number
+  pageSize: number
+  totalCount: number
+  totalPages: number
+  items: T[]
+}
+
+export type ContactRecord = {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+  address: string | null
+  isActive: boolean
+  createdAtUtc: string
+}
+
 type RequestOptions = RequestInit & {
   skipAuth?: boolean
 }
@@ -194,7 +256,20 @@ export const api = {
       body: JSON.stringify({ email, password, businessName }),
     }),
 
+  registerTenant: (businessName: string, email: string, password: string) =>
+    request<LoginResponse>('/api/auth/register-tenant', {
+      method: 'POST',
+      skipAuth: true,
+      body: JSON.stringify({ businessName, email, password }),
+    }),
+
   currentUser: () => request<CurrentUser>('/api/auth/me'),
+
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    request<{ message: string }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   dashboard: () => request<DashboardSummary>('/api/dashboard/summary'),
 
@@ -219,6 +294,7 @@ export const api = {
     unitOfMeasure: string
     unitCost: number
     sellingPrice: number
+    reorderLevel?: number
   }) =>
     request<Product>('/api/products', {
       method: 'POST',
@@ -232,6 +308,7 @@ export const api = {
     unitOfMeasure: string
     unitCost: number
     sellingPrice: number
+    reorderLevel?: number
   }) =>
     request<Product>(`/api/products/${id}`, {
       method: 'PUT',
@@ -323,6 +400,16 @@ export const api = {
       method: 'POST',
     }),
 
+  returnPurchase: (id: string, body: {
+    warehouseId: string
+    note?: string
+    items: { productId: string; quantity: number }[]
+  }) =>
+    request<{ message: string }>(`/api/purchases/${id}/return`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
   sales: (params: {
     search?: string
     status?: string
@@ -386,6 +473,52 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  returnSale: (id: string, body: {
+    warehouseId?: string
+    note?: string
+    items: { productId: string; quantity: number }[]
+  }) =>
+    request<{ message: string }>(`/api/sales/${id}/return`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  suppliers: (params: { search?: string; isActive?: string; page?: number; pageSize?: number } = {}) => {
+    const query = new URLSearchParams()
+    query.set('page', String(params.page ?? 1))
+    query.set('pageSize', String(params.pageSize ?? 20))
+    if (params.search) query.set('search', params.search)
+    if (params.isActive) query.set('isActive', params.isActive)
+    return request<PaginatedResponse<ContactRecord>>(`/api/suppliers?${query.toString()}`)
+  },
+
+  createSupplier: (body: { name: string; phone?: string; email?: string; address?: string }) =>
+    request<ContactRecord>('/api/suppliers', { method: 'POST', body: JSON.stringify(body) }),
+
+  updateSupplier: (id: string, body: { name: string; phone?: string; email?: string; address?: string }) =>
+    request<ContactRecord>(`/api/suppliers/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  setSupplierActive: (id: string, active: boolean) =>
+    request(`/api/suppliers/${id}/${active ? 'activate' : 'deactivate'}`, { method: 'PATCH' }),
+
+  customers: (params: { search?: string; isActive?: string; page?: number; pageSize?: number } = {}) => {
+    const query = new URLSearchParams()
+    query.set('page', String(params.page ?? 1))
+    query.set('pageSize', String(params.pageSize ?? 20))
+    if (params.search) query.set('search', params.search)
+    if (params.isActive) query.set('isActive', params.isActive)
+    return request<PaginatedResponse<ContactRecord>>(`/api/customers?${query.toString()}`)
+  },
+
+  createCustomer: (body: { name: string; phone?: string; email?: string; address?: string }) =>
+    request<ContactRecord>('/api/customers', { method: 'POST', body: JSON.stringify(body) }),
+
+  updateCustomer: (id: string, body: { name: string; phone?: string; email?: string; address?: string }) =>
+    request<ContactRecord>(`/api/customers/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  setCustomerActive: (id: string, active: boolean) =>
+    request(`/api/customers/${id}/${active ? 'activate' : 'deactivate'}`, { method: 'PATCH' }),
 
   stockBalances: () => request<StockBalance[]>('/api/stock-balances'),
 
@@ -466,10 +599,112 @@ export const api = {
       body: JSON.stringify({ role }),
     }),
 
+  resetUserPassword: (id: string, newPassword: string) =>
+    request<{ message: string }>(`/api/users/${id}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ newPassword }),
+    }),
+
   reports: {
-    purchases: () => request<{ summary: Record<string, number>; items: Purchase[] }>('/api/reports/purchases?page=1&pageSize=50'),
-    sales: () => request<{ summary: Record<string, number>; items: Sale[] }>('/api/reports/sales?page=1&pageSize=50'),
-    auditTrail: () => request<{ items: AuditEntry[] }>('/api/reports/audit-trail?page=1&pageSize=50'),
+    stockBalance: (params: {
+      search?: string
+      warehouseId?: string
+      lowStockOnly?: boolean
+      page?: number
+      pageSize?: number
+    } = {}) => {
+      const query = new URLSearchParams()
+      query.set('page', String(params.page ?? 1))
+      query.set('pageSize', String(params.pageSize ?? 20))
+      if (params.search) query.set('search', params.search)
+      if (params.warehouseId) query.set('warehouseId', params.warehouseId)
+      if (params.lowStockOnly) query.set('lowStockOnly', 'true')
+      return request<PaginatedResponse<StockBalanceReportItem>>(
+        `/api/reports/stock-balance?${query.toString()}`,
+      )
+    },
+    stockMovements: (params: {
+      search?: string
+      warehouseId?: string
+      type?: string
+      fromUtc?: string
+      toUtc?: string
+      page?: number
+      pageSize?: number
+    } = {}) => {
+      const query = new URLSearchParams()
+      query.set('page', String(params.page ?? 1))
+      query.set('pageSize', String(params.pageSize ?? 20))
+      if (params.search) query.set('search', params.search)
+      if (params.warehouseId) query.set('warehouseId', params.warehouseId)
+      if (params.type) query.set('type', params.type)
+      if (params.fromUtc) query.set('fromUtc', params.fromUtc)
+      if (params.toUtc) query.set('toUtc', params.toUtc)
+      return request<PaginatedResponse<StockMovementReportItem>>(
+        `/api/reports/stock-movements?${query.toString()}`,
+      )
+    },
+    purchases: (params: {
+      search?: string
+      status?: string
+      fromUtc?: string
+      toUtc?: string
+      page?: number
+      pageSize?: number
+    } = {}) => {
+      const query = new URLSearchParams()
+      query.set('page', String(params.page ?? 1))
+      query.set('pageSize', String(params.pageSize ?? 20))
+      if (params.search) query.set('search', params.search)
+      if (params.status) query.set('status', params.status)
+      if (params.fromUtc) query.set('fromUtc', params.fromUtc)
+      if (params.toUtc) query.set('toUtc', params.toUtc)
+      return request<PaginatedResponse<Purchase> & { summary: Record<string, number> }>(
+        `/api/reports/purchases?${query.toString()}`,
+      )
+    },
+    sales: (params: {
+      search?: string
+      status?: string
+      paymentStatus?: string
+      fromUtc?: string
+      toUtc?: string
+      page?: number
+      pageSize?: number
+    } = {}) => {
+      const query = new URLSearchParams()
+      query.set('page', String(params.page ?? 1))
+      query.set('pageSize', String(params.pageSize ?? 20))
+      if (params.search) query.set('search', params.search)
+      if (params.status) query.set('status', params.status)
+      if (params.paymentStatus) query.set('paymentStatus', params.paymentStatus)
+      if (params.fromUtc) query.set('fromUtc', params.fromUtc)
+      if (params.toUtc) query.set('toUtc', params.toUtc)
+      return request<PaginatedResponse<Sale> & { summary: Record<string, number> }>(
+        `/api/reports/sales?${query.toString()}`,
+      )
+    },
+    auditTrail: (params: {
+      search?: string
+      action?: string
+      entityName?: string
+      fromUtc?: string
+      toUtc?: string
+      page?: number
+      pageSize?: number
+    } = {}) => {
+      const query = new URLSearchParams()
+      query.set('page', String(params.page ?? 1))
+      query.set('pageSize', String(params.pageSize ?? 20))
+      if (params.search) query.set('search', params.search)
+      if (params.action) query.set('action', params.action)
+      if (params.entityName) query.set('entityName', params.entityName)
+      if (params.fromUtc) query.set('fromUtc', params.fromUtc)
+      if (params.toUtc) query.set('toUtc', params.toUtc)
+      return request<PaginatedResponse<AuditEntry>>(
+        `/api/reports/audit-trail?${query.toString()}`,
+      )
+    },
   },
 }
 

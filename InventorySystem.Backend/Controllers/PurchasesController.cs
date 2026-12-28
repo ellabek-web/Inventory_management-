@@ -802,4 +802,98 @@ public sealed class PurchasesController : ControllerBase
             purchases
         });
     }
+
+    [HttpPost("{id:guid}/return")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ReturnPurchase(
+        Guid id,
+        [FromBody] ReturnOrderRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirst("tenant_id")?.Value, out var tenantId))
+            return Unauthorized();
+        if (!Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+            return Unauthorized();
+        var actorEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? User.Identity?.Name ?? "Unknown";
+
+        if (!request.WarehouseId.HasValue || request.WarehouseId.Value == Guid.Empty)
+            return BadRequest(new { message = "A valid warehouse ID is required for a purchase return." });
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        var purchase = await _db.Purchases
+            .Include(p => p.Items)
+            .FirstOrDefaultAsync(p => p.Id == id && p.TenantId == tenantId, cancellationToken);
+
+        if (purchase is null)
+            return NotFound(new { message = "Purchase not found." });
+
+        if (purchase.Status != "Received")
+            return Conflict(new { message = "Only received purchases can be returned." });
+
+        var warehouse = await _db.Warehouses
+            .FirstOrDefaultAsync(w => w.Id == request.WarehouseId.Value && w.TenantId == tenantId && w.IsActive, cancellationToken);
+
+        if (warehouse is null)
+            return BadRequest(new { message = "Warehouse does not exist, is inactive, or does not belong to your business." });
+
+        var alreadyReturnedByProduct = await _db.StockMovements
+            .AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.Type == "PurchaseReturn" && m.Reference == purchase.Reference)
+            .GroupBy(m => m.ProductId)
+            .Select(g => new { ProductId = g.Key, Returned = -g.Sum(m => m.QuantityChange) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Returned, cancellationToken);
+
+        var note = string.IsNullOrWhiteSpace(request.Note)
+            ? $"Purchase return for {purchase.Reference}"
+            : request.Note.Trim();
+
+        foreach (var item in request.Items)
+        {
+            var purchasedItem = purchase.Items.FirstOrDefault(i => i.ProductId == item.ProductId);
+            if (purchasedItem is null)
+                return BadRequest(new { message = "One or more products do not belong to this purchase." });
+
+            var alreadyReturned = alreadyReturnedByProduct.GetValueOrDefault(item.ProductId, 0m);
+            if (alreadyReturned + item.Quantity > purchasedItem.Quantity)
+                return BadRequest(new { message = "Return quantity exceeds remaining purchased quantity." });
+
+            var onHand = await _db.StockMovements
+                .Where(m => m.TenantId == tenantId && m.ProductId == item.ProductId && m.WarehouseId == warehouse.Id)
+                .SumAsync(m => (decimal?)m.QuantityChange, cancellationToken) ?? 0m;
+
+            if (onHand < item.Quantity)
+                return Conflict(new { message = $"Insufficient stock in {warehouse.Name} to return product." });
+
+            _db.StockMovements.Add(new StockMovement
+            {
+                TenantId = tenantId,
+                ProductId = item.ProductId,
+                WarehouseId = warehouse.Id,
+                QuantityChange = -item.Quantity,
+                Type = "PurchaseReturn",
+                Reference = purchase.Reference,
+                Note = note,
+                CreatedByUserId = userId,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+        }
+
+        _db.AuditEntries.Add(new AuditEntry
+        {
+            TenantId = tenantId,
+            ActorUserId = userId,
+            ActorEmail = actorEmail,
+            Action = "PurchaseReturned",
+            EntityName = "Purchase",
+            EntityId = purchase.Id.ToString(),
+            Details = $"Returned {request.Items.Count} item(s) from purchase {purchase.Reference} at warehouse {warehouse.Code}.",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Ok(new { message = "Purchase return recorded.", purchaseId = purchase.Id, reference = purchase.Reference });
+    }
 }

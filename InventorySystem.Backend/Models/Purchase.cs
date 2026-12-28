@@ -4,6 +4,8 @@ public sealed class Purchase
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid TenantId { get; set; }
     public string Reference { get; set; } = string.Empty;
+    public Guid? SupplierId { get; set; }
+    public Supplier? Supplier { get; set; }
     public string SupplierName { get; set; } = string.Empty;
     public string Status { get; set; } = "Draft";
     public decimal TotalAmount { get; set; }

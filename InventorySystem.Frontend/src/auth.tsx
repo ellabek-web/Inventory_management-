@@ -12,6 +12,7 @@ type AuthContextValue = {
   user: CurrentUser | null
   loading: boolean
   login: (email: string, password: string, businessName?: string) => Promise<void>
+  registerTenant: (businessName: string, email: string, password: string) => Promise<void>
   logout: () => void
 }
 
@@ -43,6 +44,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       login: async (email, password, businessName) => {
         const response = await api.login(email, password, businessName)
+        localStorage.setItem('inventory_access_token', response.accessToken)
+        setUser(await api.currentUser())
+      },
+      registerTenant: async (businessName, email, password) => {
+        const response = await api.registerTenant(businessName, email, password)
         localStorage.setItem('inventory_access_token', response.accessToken)
         setUser(await api.currentUser())
       },

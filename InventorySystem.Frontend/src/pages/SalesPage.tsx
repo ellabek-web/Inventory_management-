@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { api, type Product, type Sale, type SaleDetail, type Warehouse } from '../api'
 import { useAuth } from '../auth'
 import Pagination from '../components/Pagination'
+import ReturnOrderModal from '../components/ReturnOrderModal'
 
 type SaleLine = {
   productId: string
@@ -36,6 +37,7 @@ export default function SalesPage() {
   const [paymentError, setPaymentError] = useState('')
   const [detail, setDetail] = useState<SaleDetail | null>(null)
   const [editingSale, setEditingSale] = useState<SaleDetail | null>(null)
+  const [returningSale, setReturningSale] = useState<SaleDetail | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -331,7 +333,7 @@ export default function SalesPage() {
     <div className="resource-page">
       <div className="resource-toolbar">
         <div><p className="eyebrow">SALES / {totalCount} RECORDS</p><h2>Sales</h2></div>
-        {user?.role === 'Admin' && (
+        {user && (
           <button className="button primary" onClick={toggleCreateForm}>
             {showForm ? 'Close form' : '+ New sale'}
           </button>
@@ -397,7 +399,7 @@ export default function SalesPage() {
               <td><span className={`status-badge ${sale.paymentStatus === 'Paid' ? 'success' : 'warning'}`}>{sale.paymentStatus}</span></td>
               <td><span className={`status-badge ${sale.status === 'Completed' ? 'success' : sale.status === 'Cancelled' ? 'muted' : 'warning'}`}>{sale.status}</span></td>
               <td>{new Date(sale.createdAtUtc).toLocaleDateString()}</td>
-              <td><div className="action-group"><button className="text-button" onClick={() => void openDetails(sale)}>Details</button>{user?.role === 'Admin' && sale.status === 'Draft' && <><button className="text-button" onClick={() => void openEdit(sale)}>Edit</button><button className="text-button" onClick={() => void action(() => api.completeSale(sale.id))}>Complete</button><button className="text-button danger-text" onClick={() => void action(() => api.cancelSale(sale.id))}>Cancel</button></>}{user?.role === 'Admin' && sale.status === 'Completed' && sale.outstandingAmount > 0 && <button className="text-button" onClick={() => void recordPayment(sale)}>Payment</button>}</div></td>
+              <td><div className="action-group"><button className="text-button" onClick={() => void openDetails(sale)}>Details</button>{sale.status === 'Draft' && <><button className="text-button" onClick={() => void openEdit(sale)}>Edit</button><button className="text-button" onClick={() => void action(() => api.completeSale(sale.id))}>Complete</button><button className="text-button danger-text" onClick={() => void action(() => api.cancelSale(sale.id))}>Cancel</button></>}{sale.status === 'Completed' && <><button className="text-button" onClick={() => void api.sale(sale.id).then(setReturningSale).catch((e) => setError(e instanceof Error ? e.message : 'Unable to load sale.'))}>Return</button>{sale.outstandingAmount > 0 && <button className="text-button" onClick={() => void recordPayment(sale)}>Payment</button>}</>}</div></td>
             </tr>
           ))}
         </tbody></table>{sales.length === 0 && <div className="empty-state"><span>↑</span><strong>No sales found</strong><small>Create a draft sale to begin.</small></div>}</div>
@@ -425,17 +427,31 @@ export default function SalesPage() {
       )}
       {detail && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}>
-          <section className="modal modal-wide" role="dialog" aria-modal="true">
-            <div className="modal-heading"><div><p className="eyebrow">SALE DETAIL</p><h3>{detail.reference}</h3></div><button className="icon-button" onClick={() => setDetail(null)} aria-label="Close details">×</button></div>
+          <section className="modal modal-wide printable-slip" role="dialog" aria-modal="true">
+            <div className="modal-heading">
+              <div>
+                <p className="eyebrow">{user?.businessName ? `${user.businessName.toUpperCase()} · ` : ''}SALES ORDER SLIP</p>
+                <h3>{detail.reference}</h3>
+              </div>
+              <div className="action-group no-print">
+                <button type="button" className="button secondary" onClick={() => window.print()}>Print</button>
+                <button type="button" className="icon-button" onClick={() => setDetail(null)} aria-label="Close details">×</button>
+              </div>
+            </div>
             <p className="modal-subtitle">
               {detail.customerName || 'Walk-in customer'}
               {detail.customerPhone ? ` · ${detail.customerPhone}` : ''}
+              {' · '}
+              {detail.warehouseName}
+              {' · '}
+              {new Date(detail.createdAtUtc).toLocaleDateString()}
               {' · '}
               <strong>{detail.status}</strong>
             </p>
             <div className="detail-list">{detail.items.map((item) => <div className="detail-row" key={item.id}><div><strong>{item.productName}</strong><small>{item.quantity} units · {item.unitPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })} each</small></div><b>{item.lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</b></div>)}</div>
             <div className="detail-total"><span>Total</span><strong>{detail.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
-            {detail.payments.length > 0 && <div className="payment-history"><p className="eyebrow">PAYMENT HISTORY</p>{detail.payments.map((payment) => <div className="detail-row" key={payment.id}><div><strong>{payment.paymentMethod}</strong><small>{payment.reference || 'No reference'} · {new Date(payment.receivedAtUtc).toLocaleDateString()}</small></div><b>{payment.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</b></div>)}</div>}
+            <div className="detail-total"><span>Paid / Outstanding</span><strong>{detail.paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} / {detail.outstandingAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
+            {detail.payments.length > 0 && <div className="payment-history"><p className="eyebrow">RECORDED PAYMENTS</p>{detail.payments.map((payment) => <div className="detail-row" key={payment.id}><div><strong>{payment.paymentMethod}</strong><small>{payment.reference || 'No reference'} · {new Date(payment.receivedAtUtc).toLocaleDateString()}</small></div><b>{payment.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</b></div>)}</div>}
           </section>
         </div>
       )}
@@ -453,6 +469,24 @@ export default function SalesPage() {
             <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setEditingSale(null)}>Cancel</button><button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button></div>
           </form>
         </div>
+      )}
+      {returningSale && (
+        <ReturnOrderModal
+          title={`Return ${returningSale.reference}`}
+          subtitle={`Customer: ${returningSale.customerName || 'Walk-in customer'}`}
+          warehouses={warehouses}
+          defaultWarehouseId={returningSale.warehouseId}
+          items={returningSale.items.map((item) => ({
+            productId: item.productId,
+            productName: item.productName,
+            maxQuantity: item.quantity,
+          }))}
+          onClose={() => setReturningSale(null)}
+          onSubmit={async (payload) => {
+            await api.returnSale(returningSale.id, payload)
+            await load()
+          }}
+        />
       )}
     </div>
   )

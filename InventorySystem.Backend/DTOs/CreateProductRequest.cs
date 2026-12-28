@@ -1,10 +1,9 @@
-
 using System.ComponentModel.DataAnnotations;
 using InventorySystem.Backend.Validation;
 
 namespace InventorySystem.Backend.DTOs;
 
-public sealed class UpdateProductRequest
+public sealed class CreateProductRequest
 {
     [Required]
     [StringLength(200, MinimumLength = 1)]
@@ -28,4 +27,8 @@ public sealed class UpdateProductRequest
     [Range(typeof(decimal), "0", "999999999999")]
     [DecimalPrecision(2)]
     public decimal SellingPrice { get; set; }
+
+    [Range(typeof(decimal), "0", "999999999999")]
+    [DecimalPrecision(3)]
+    public decimal ReorderLevel { get; set; }
 }
